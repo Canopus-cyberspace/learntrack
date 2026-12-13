@@ -1,6 +1,8 @@
 import json
 from collections import Counter
+from contextlib import aclosing
 
+from anyio import CancelScope
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import select
@@ -28,6 +30,8 @@ class GenerateRequest(BaseModel):
 
 
 def _validate_types(types: list[str]) -> None:
+    if len(set(types)) != len(types):
+        raise HTTPException(400, "资源类型不能重复")
     invalid = [t for t in types if t not in RESOURCE_TYPES]
     if invalid:
         raise HTTPException(400, f"不支持的资源类型: {invalid}")
@@ -158,8 +162,10 @@ async def generate_send(
     if not settings.ENABLE_RESOURCE_GENERATION:
         raise HTTPException(503, "资源生成模块已关闭")
     _validate_types(req.types)
+    session = await require_session(db, req.session_id, student_id)
+    course = session.course or settings.DEFAULT_COURSE
     resources = await generate_resources(
-        req.types, req.topic, req.session_id, student_id, db, parallel=True
+        req.types, req.topic, req.session_id, student_id, course, parallel=True
     )
     return {"resources": resources}
 
@@ -173,13 +179,24 @@ async def generate_stream(
     if not settings.ENABLE_RESOURCE_GENERATION:
         raise HTTPException(503, "资源生成模块已关闭")
     _validate_types(req.types)
+    session = await require_session(db, req.session_id, student_id)
+    course = session.course or settings.DEFAULT_COURSE
 
     async def event_generator():
-        async for event in stream_generate_events(
-            req.types, req.topic, req.session_id, student_id, db
-        ):
-            yield {"event": "message", "data": json.dumps(event, ensure_ascii=False)}
+        events = stream_generate_events(req.types, req.topic, req.session_id, student_id, course)
+        async with aclosing(events):
+            async for event in events:
+                yield {"event": "message", "data": json.dumps(event, ensure_ascii=False)}
 
-    return EventSourceResponse(event_generator())
+    return _ResourceStream(event_generator())
 
 
+class _ResourceStream(EventSourceResponse):
+    async def __call__(self, scope, receive, send):
+        # Cancellation may arrive while ASGI is sending a yielded chunk,
+        # outside the generator. Explicitly close it before returning.
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            with CancelScope(shield=True):
+                await self.body_iterator.aclose()

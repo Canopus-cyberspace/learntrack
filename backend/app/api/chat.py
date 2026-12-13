@@ -1,3 +1,4 @@
+import asyncio
 import json
 import logging
 import uuid
@@ -140,7 +141,9 @@ async def _chat_event_stream(
     course = await _session_course(db, req.session_id, student_id)
     rag_context = ""
     if settings.ENABLE_KNOWLEDGE_RAG:
-        rag_context = knowledge_service.build_context(req.message, top_k=3, course=course)
+        rag_context = await asyncio.to_thread(
+            knowledge_service.build_context, req.message, top_k=3, course=course
+        )
 
     routing = await route_intent(req.message, current_profile)
     intent = routing.get("intent", "chat")
@@ -155,7 +158,9 @@ async def _chat_event_stream(
             parts = ["资源生成功能当前已关闭，请到设置中启用或联系管理员。"]
             meta["agent"] = "disabled"
         else:
-            reply, agent_label = await handle_intent(intent, req.message, params, current_profile, rag_context)
+            reply, agent_label = await handle_intent(
+                intent, req.message, params, current_profile, rag_context, course=course
+            )
             parts = [reply]
             meta["agent"] = agent_label
     elif intent == "plan_path":
@@ -163,7 +168,9 @@ async def _chat_event_stream(
             parts = ["学习路径规划功能当前已关闭，请前往「学习路径」页查看说明。"]
             meta["agent"] = "disabled"
         else:
-            reply, agent_label = await handle_intent(intent, req.message, params, current_profile, rag_context)
+            reply, agent_label = await handle_intent(
+                intent, req.message, params, current_profile, rag_context, course=course
+            )
             parts = [reply]
             meta["agent"] = agent_label
     else:

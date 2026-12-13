@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.auth import require_auth
 from app.core.config import settings
 from app.core.database import get_db
+from app.core.session_guard import require_session
 from app.models.models import QuizRecord
 from app.services.profile_helpers import save_quiz_record
 from app.services.review_service import update_review_schedule
@@ -195,6 +196,10 @@ async def generate_targeted_quiz(
         from fastapi import HTTPException
 
         raise HTTPException(503, "资源生成已关闭")
-    t = topic or settings.DEFAULT_COURSE
-    _, content = await run_worker("quiz", t)
+    course = settings.DEFAULT_COURSE
+    if session_id:
+        session = await require_session(db, session_id, student_id)
+        course = session.course or course
+    t = topic or course
+    _, content = await run_worker("quiz", t, course=course)
     return {"topic": t, "content": content, "format": "json"}

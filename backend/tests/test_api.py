@@ -162,7 +162,24 @@ async def test_chat_attachment_upload(client):
 
 
 @pytest.mark.asyncio
-async def test_chat_send(client):
+async def test_chat_send(client, monkeypatch):
+    # Keep the live provider path when configured, and exercise the same
+    # HTTP/database path with deterministic tokens in an offline checkout.
+    offline = not settings.configured_llm_providers()
+    if offline:
+        class OfflineClient:
+            async def chat_json(self, *args, **kwargs):
+                return {"intent": "chat"}
+
+            async def chat_stream(self, message, **kwargs):
+                assert message == "你好"
+                yield "你好"
+                yield "，同学"
+
+        monkeypatch.setattr("app.api.chat.get_llm_client", OfflineClient)
+        monkeypatch.setattr("app.agents.chat_supervisor.get_llm_client", OfflineClient)
+        monkeypatch.setattr(settings, "ENABLE_KNOWLEDGE_RAG", False)
+
     resp = await client.post(
         "/api/auth/register",
         json={"username": "test_chat_user", "password": "testpass123"},
@@ -192,6 +209,8 @@ async def test_chat_send(client):
     data = send_resp.json()
     assert len(data.get("reply", "")) > 0
     assert data.get("agent") != "session"
+    if offline:
+        assert data["reply"] == "你好，同学"
 
 
 @pytest.mark.asyncio

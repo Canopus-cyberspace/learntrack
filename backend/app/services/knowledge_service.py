@@ -296,12 +296,13 @@ class KnowledgeService:
         }
 
     def search(self, query: str, top_k: int = 3, course: str | None = None) -> list[dict[str, Any]]:
-        if self._collection.count() == 0:
+        total = self._collection.count()
+        if total == 0:
             return []
         course_filter = course or None
         result = self._collection.query(
             query_texts=[query],
-            n_results=min(top_k, max(1, self._collection.count())),
+            n_results=min(top_k, total),
             where={"course": course_filter} if course_filter else None,
         )
         items: list[dict[str, Any]] = []
@@ -323,7 +324,10 @@ class KnowledgeService:
         return items
 
     def build_context(self, query: str, top_k: int = 3, course: str | None = None) -> str:
-        hits = self.search(query, top_k=top_k, course=course)
+        return self.format_context(self.search(query, top_k=top_k, course=course))
+
+    @staticmethod
+    def format_context(hits: list[dict[str, Any]]) -> str:
         if not hits:
             return ""
         parts = []

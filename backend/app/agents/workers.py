@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 from app.core.config import settings
@@ -30,15 +31,22 @@ WORKER_SYSTEMS = {
 }
 
 
-async def run_worker(rtype: str, topic: str) -> tuple[str, str]:
+async def run_worker(
+    rtype: str, topic: str, *, course: str | None = None, context: str | None = None
+) -> tuple[str, str]:
     """返回 (agent_name, content)"""
     label = WORKER_LABELS.get(rtype, rtype)
     system = WORKER_SYSTEMS.get(rtype, f"你是{label}生成智能体，输出 Markdown")
-    prompt = f"课程：{settings.DEFAULT_COURSE}\n主题：{topic}\n请生成「{label}」。"
+    course = course or settings.DEFAULT_COURSE
+    prompt = f"课程：{course}\n主题：{topic}\n请生成「{label}」。"
     if settings.ENABLE_KNOWLEDGE_RAG:
-        ctx = knowledge_service.build_context(topic, top_k=2)
-        if ctx:
-            prompt += f"\n\n参考教材：\n{ctx}"
+        # An empty snapshot is a valid miss. Only standalone calls need a lookup.
+        if context is None:
+            context = await asyncio.to_thread(
+                knowledge_service.build_context, topic, top_k=2, course=course
+            )
+        if context:
+            prompt += f"\n\n参考教材：\n{context}"
     client = get_llm_client()
     if rtype == "quiz":
         data = await client.chat_json(prompt, system=system)

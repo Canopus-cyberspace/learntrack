@@ -79,6 +79,8 @@ async def handle_intent(
     params: dict,
     profile: dict,
     rag_context: str,
+    *,
+    course: str,
 ) -> tuple[str, str]:
     """返回 (reply, agent_label)"""
     topic = params.get("topic") or _extract_topic(message)
@@ -92,7 +94,7 @@ async def handle_intent(
 
     if intent in WORKER_INTENT_MAP:
         rtype = WORKER_INTENT_MAP[intent]
-        label, content = await run_worker(rtype, topic)
+        label, content = await run_worker(rtype, topic, course=course, context=rag_context)
         prefix = f"**[{WORKER_LABELS.get(rtype, rtype)}]** 已根据你的请求生成（主题：{topic}）\n\n"
         return prefix + content, f"worker:{rtype}"
 

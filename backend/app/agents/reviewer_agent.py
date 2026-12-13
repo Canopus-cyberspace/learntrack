@@ -4,19 +4,17 @@ from __future__ import annotations
 
 from app.core.config import settings
 from app.safety.content_filter import kb_overlap_score
-from app.services.knowledge_service import knowledge_service
 
 CITATION_HEADER = "\n\n---\n**知识库引用**\n"
 WARNING_HEADER = "\n\n> ⚠️ **审阅提示**："
 
 
-async def review_content(topic: str, content: str) -> tuple[str, list[str], dict]:
+def review_content(content: str, hits: list[dict]) -> tuple[str, list[str], dict]:
     """返回 (reviewed_content, sources, review_meta)"""
     meta: dict = {"overlap": 0.0, "warning": "", "reviewed": False}
     if not settings.ENABLE_KNOWLEDGE_RAG:
         return content, [], meta
 
-    hits = knowledge_service.search(topic, top_k=3)
     sources = [h.get("source", "") for h in hits if h.get("source")]
     if not hits:
         meta["warning"] = "未检索到知识库匹配段落"
